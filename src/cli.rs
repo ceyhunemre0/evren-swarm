@@ -16,7 +16,7 @@ use std::{
     about = "Isolated EVREN Codex worker MCP server"
 )]
 pub struct Cli {
-    #[arg(long, global = true, env = "EVREN_SWARM_WORKSPACE_ROOT")]
+    #[arg(long, env = "EVREN_SWARM_WORKSPACE_ROOT")]
     pub workspace_root: PathBuf,
     #[command(subcommand)]
     pub command: Command,

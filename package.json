@@ -1,0 +1,24 @@
+{
+  "name": "evren-swarm",
+  "version": "0.1.0",
+  "description": "Local MCP server for EVREN Codex workers",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "evren-swarm": "bin/evren-swarm.js"
+  },
+  "files": [
+    "bin/",
+    "Cargo.toml",
+    "Cargo.lock",
+    "src/",
+    "README.md",
+    "README.tr.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "os": ["darwin", "linux"],
+  "cpu": ["arm64", "x64"]
+}

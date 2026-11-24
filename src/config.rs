@@ -1,8 +1,8 @@
 use crate::error::{Error, Result};
 use std::{env, path::PathBuf, time::Duration};
 
-pub const DEFAULT_ENDPOINT: &str = "https://llmtr.com/v1";
-pub const DEFAULT_MODEL: &str = "evren/deepseek-v4.1-flash-tr";
+pub const DEFAULT_ENDPOINT: &str = "https://evren-llmapi.ssyz.org.tr/v1";
+pub const DEFAULT_MODEL: &str = "deepseek-v4.1-flash";
 pub const DEFAULT_TIMEOUT_SECS: u64 = 300;
 pub const MAX_TIMEOUT_SECS: u64 = 1800;
 pub const MAX_TASK_BYTES: usize = 32 * 1024;
