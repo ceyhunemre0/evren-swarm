@@ -1,0 +1,34 @@
+[package]
+name = "evren-swarm"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Local MCP orchestration for isolated EVREN Codex workers"
+
+[lib]
+name = "evren_swarm"
+path = "src/lib.rs"
+
+[[bin]]
+name = "evren-swarm"
+path = "src/main.rs"
+
+[dependencies]
+async-trait = "0.1"
+clap = { version = "4.5", features = ["derive", "env"] }
+futures-util = "0.3"
+libc = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rmcp = { version = "0.13", features = ["server", "transport-io", "macros"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"
