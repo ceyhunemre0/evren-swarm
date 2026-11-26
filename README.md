@@ -4,7 +4,7 @@ Local STDIO MCP server. A Codex manager can delegate tasks to independent Codex 
 
 ## Safety boundary
 
-Workers accept a task and workspace inside `--workspace-root`. Default mode is `read_only`; explicit `worktree` mode requires a clean Git repository. Detached worktrees are retained after completion for manual review. Tasks are capped at 32 KiB; captured output at 1 MiB. Limits: 3 running, 16 queued, 128 retained terminal results, 300-second default timeout, 1800-second maximum. State is in memory and disappears when the server exits. Keep credentials only in `EVREN_API_KEY`.
+Workers run only in the MCP process's launch directory. The tool caller cannot pass a workspace path. Default mode is `read_only`; explicit `worktree` mode requires a clean Git repository. Detached worktrees are retained after completion for manual review. Tasks are capped at 32 KiB; captured output at 1 MiB. Limits: 3 running, 16 queued, 128 retained terminal results, 300-second default timeout, 1800-second maximum. State is in memory and disappears when the server exits. Keep credentials only in `EVREN_API_KEY`.
 
 ## Setup
 
@@ -22,7 +22,7 @@ Paste the key at the hidden prompt and press Enter. This sets it only for the cu
 rustup toolchain install stable
 cd ~/Desktop/codes/evren-swarm
 cargo build --release
-./target/release/evren-swarm --workspace-root "$PWD" doctor
+./target/release/evren-swarm doctor
 ```
 
 Set `EVREN_API_KEY` in the environment before `doctor` or starting Codex. `doctor` checks the CLI and model list, not generation. On a Mac with an SDK linker mismatch, prefix Cargo commands with `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk` if that SDK is installed.
@@ -38,20 +38,20 @@ npx --yes --package ./evren-swarm-0.1.0.tgz evren-swarm --version
 After publication, projects can register the MCP server with:
 
 ```sh
-codex mcp add evren-swarm -- npx --yes --package evren-swarm@0.1.0 evren-swarm --workspace-root "/ABSOLUTE/WORKSPACE/ROOT" serve
+codex mcp add evren-swarm -- npx --yes --package evren-swarm@0.1.0 evren-swarm serve
 ```
 
-Until publication, replace `evren-swarm@0.1.0` with the absolute path to the local `.tgz`. On this Mac, set `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk` in the launching environment for the first build. Do not pass the API key in the MCP command.
+Until publication, replace `evren-swarm@0.1.0` with the absolute path to the local `.tgz`. Codex must launch the MCP process in the active project directory. Clients that launch it elsewhere cannot select a project through the tool. On this Mac, set `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk` in the launching environment for the first build. Do not pass the API key in the MCP command.
 
-Replace the root placeholder with the absolute directory workers may access:
+For the local binary:
 
 ```sh
 codex mcp add evren-swarm -- \
   "$PWD/target/release/evren-swarm" \
-  --workspace-root "/ABSOLUTE/WORKSPACE/ROOT" serve
+  serve
 ```
 
-Restart Codex and ensure its MCP process inherits `EVREN_API_KEY`. Never put the key in command arguments, `--env`, repository files, or logs. `init` is a dry run by default; `init --apply` writes a placeholder root that requires editing. The explicit command above is recommended for manual setup.
+In `~/.codex/config.toml`, add `env_vars = ["EVREN_API_KEY"]` under `[mcp_servers.evren-swarm]`. This forwards the variable by name without storing its value. Restart Codex and ensure its process has the variable. Never put the key in command arguments, `--env`, repository files, or logs. `init` is a dry run by default; `init --apply` registers the local binary with this `env_vars` entry.
 
 Ask the manager: “Use `evren-swarm` to start three read-only workers in this workspace. Give each a short task, poll `worker_status`, then collect `worker_result`.” Tools: `spawn_worker`, `list_workers`, `worker_status`, `worker_result`, `cancel_worker`.
 
@@ -62,3 +62,11 @@ Ask the manager: “Use `evren-swarm` to start three read-only workers in this w
 ## Scope
 
 There is no dashboard, database, resume, automatic model routing, automatic merge, or Windows support. A real MCP test started three EVREN workers; all returned `OK`. Fake Codex tests cover cancellation, queue capacity, and timeout. FIFO, workspace, and shutdown edge cases remain untested.
+
+### Worker execution policy
+
+Callers describe the desired outcome; they do not need a special productivity prompt. The launcher supplies shared instructions to inspect relevant files, implement the main deliverable before optional polish, use task-relevant checks, and report blockers and incomplete work. Read-only remains the default; writing requires explicit worktree mode. These instructions guide model behavior and do not guarantee completion. A `turn.failed` event is reported as failure even if the CLI exits successfully.
+
+### Waiting for workers
+
+After `spawn_worker`, call `wait_worker` with `worker_id` and optional `timeout_seconds` (default 30, maximum 1800). It waits for completion and returns the terminal result, including failures and cancellation. `value: null` means only the wait expired; the worker continues. Call again if needed. Keep the wait below your MCP client request timeout. Existing status/result tools remain available. Restart the MCP connection after updating to discover the new tool.

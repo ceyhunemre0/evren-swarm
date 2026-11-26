@@ -8,6 +8,8 @@ pub enum Error {
     InvalidRequest(String),
     #[error("worker not found")]
     NotFound,
+    #[error("worker is still queued or running; result is available after completion")]
+    ResultNotReady,
     #[error("workspace is outside the configured root: {}", .0.display())]
     Workspace(PathBuf),
     #[error("external command failed: {0}")]

@@ -51,6 +51,14 @@ async fn running_cancel_and_queued_cancel_are_terminal() {
         manager.status(ids[3]).await.unwrap().state,
         WorkerState::Queued
     );
+    assert!(matches!(
+        manager.result(ids[3]).await,
+        Err(evren_swarm::error::Error::ResultNotReady)
+    ));
+    assert!(matches!(
+        manager.result(ids[0]).await,
+        Err(evren_swarm::error::Error::ResultNotReady)
+    ));
     manager.cancel(ids[3]).await.unwrap();
     assert_eq!(
         manager.result(ids[3]).await.unwrap().state,
@@ -76,4 +84,78 @@ async fn queue_limit_and_timeout() {
     }
     let id = manager.spawn(request(&dir, 1)).await.unwrap();
     wait_for(&manager, id, WorkerState::TimedOut).await;
+}
+
+#[tokio::test]
+async fn rejects_other_workspace_even_inside_project() {
+    let (dir, manager) = fixture();
+    let child = dir.path().join("other");
+    std::fs::create_dir(&child).unwrap();
+    let mut request = request(&dir, 60);
+    request.workspace = child;
+    assert!(manager.spawn(request).await.is_err());
+}
+
+#[tokio::test]
+async fn wait_expires_without_cancelling_and_wakes_all_waiters() {
+    let (dir, manager) = fixture();
+    let id = manager.spawn(request(&dir, 60)).await.unwrap();
+    assert!(
+        manager
+            .wait(id, Duration::from_secs(1))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        manager.status(id).await.unwrap().state,
+        WorkerState::Running
+    );
+    let first = manager.clone();
+    let second = manager.clone();
+    let a = tokio::spawn(async move { first.wait(id, Duration::from_secs(10)).await.unwrap() });
+    let b = tokio::spawn(async move { second.wait(id, Duration::from_secs(10)).await.unwrap() });
+    manager.cancel(id).await.unwrap();
+    assert_eq!(a.await.unwrap().unwrap().state, WorkerState::Cancelled);
+    assert_eq!(b.await.unwrap().unwrap().state, WorkerState::Cancelled);
+    assert_eq!(
+        manager
+            .wait(id, Duration::from_secs(1))
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        WorkerState::Cancelled
+    );
+    assert!(manager.wait(id, Duration::ZERO).await.is_err());
+}
+
+#[tokio::test]
+async fn wait_receives_queued_cancellation_and_process_timeout() {
+    let (dir, manager) = fixture();
+    let mut ids = Vec::new();
+    for _ in 0..4 {
+        ids.push(manager.spawn(request(&dir, 1)).await.unwrap());
+    }
+    let id = ids[3];
+    let waiting = manager.clone();
+    let waiter =
+        tokio::spawn(async move { waiting.wait(id, Duration::from_secs(10)).await.unwrap() });
+    manager.cancel(id).await.unwrap();
+    assert_eq!(waiter.await.unwrap().unwrap().state, WorkerState::Cancelled);
+    assert_eq!(
+        manager
+            .wait(ids[0], Duration::from_secs(10))
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        WorkerState::TimedOut
+    );
+    assert!(matches!(
+        manager
+            .wait(Default::default(), Duration::from_secs(1))
+            .await,
+        Err(evren_swarm::error::Error::NotFound)
+    ));
 }

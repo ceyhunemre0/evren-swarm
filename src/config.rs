@@ -18,7 +18,7 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn from_env(workspace_root: PathBuf) -> Result<Self> {
+    pub fn from_env() -> Result<Self> {
         let timeout = env::var("EVREN_SWARM_TIMEOUT_SECS")
             .ok()
             .map(|s| s.parse())
@@ -26,7 +26,7 @@ impl Config {
             .map_err(|_| Error::Config("EVREN_SWARM_TIMEOUT_SECS must be an integer".into()))?
             .unwrap_or(DEFAULT_TIMEOUT_SECS);
         let config = Self {
-            workspace_root,
+            workspace_root: env::current_dir()?.canonicalize()?,
             evren_endpoint: env::var("EVREN_API_BASE_URL")
                 .unwrap_or_else(|_| DEFAULT_ENDPOINT.into()),
             evren_model: env::var("EVREN_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.into()),

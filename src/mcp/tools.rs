@@ -6,7 +6,7 @@ use rmcp::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, time::Duration};
+use std::time::Duration;
 
 #[derive(Clone)]
 pub struct EvrenMcp {
@@ -22,15 +22,21 @@ impl EvrenMcp {
     }
 }
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SpawnArgs {
     pub task: String,
-    pub workspace: String,
     pub mode: Option<String>,
     pub timeout_seconds: Option<u64>,
 }
 #[derive(Deserialize, JsonSchema)]
 pub struct IdArgs {
     pub worker_id: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WaitArgs {
+    pub worker_id: String,
+    pub timeout_seconds: Option<u64>,
 }
 #[derive(Serialize, JsonSchema)]
 pub struct ToolReply<T: Serialize> {
@@ -62,7 +68,7 @@ impl EvrenMcp {
             .manager
             .spawn(SpawnRequest {
                 task: args.task,
-                workspace: PathBuf::from(args.workspace),
+                workspace: self.manager.workspace_root().to_path_buf(),
                 mode,
                 timeout,
             })
@@ -103,6 +109,23 @@ impl EvrenMcp {
             .await
             .map_err(|e| e.to_string())?;
         Ok(Json(ToolReply { ok: true, value: x }))
+    }
+    #[tool(
+        description = "Wait for a worker to finish and return its terminal result. Prefer this over repeated worker_status calls. Default wait 30 seconds, maximum 1800. A null value means the wait expired; the worker continues and this tool can be called again. Set the wait below your MCP client's request timeout."
+    )]
+    async fn wait_worker(
+        &self,
+        Parameters(args): Parameters<WaitArgs>,
+    ) -> Result<Json<ToolReply<Option<crate::worker::WorkerResult>>>, String> {
+        let value = self
+            .manager
+            .wait(
+                id(&args.worker_id)?,
+                Duration::from_secs(args.timeout_seconds.unwrap_or(30)),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(Json(ToolReply { ok: true, value }))
     }
     #[tool(description = "Cancel a queued or running worker.")]
     async fn cancel_worker(

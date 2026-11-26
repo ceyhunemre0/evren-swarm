@@ -31,6 +31,7 @@ impl CodexProcess {
             self.config.evren_endpoint
         );
         tokio::fs::write(home.join("config.toml"), cfg).await?;
+        let instructions = worker_instructions(mode);
         let mut command = Command::new(&self.config.codex_bin);
         command
             .args([
@@ -39,6 +40,8 @@ impl CodexProcess {
                 OsStr::new("--ephemeral"),
                 OsStr::new("--ignore-rules"),
                 OsStr::new("--skip-git-repo-check"),
+                OsStr::new("-c"),
+                OsStr::new(&instructions),
                 OsStr::new("--model"),
                 OsStr::new(&self.config.evren_model),
                 OsStr::new("--sandbox"),
@@ -96,6 +99,12 @@ impl CodexProcess {
             .await
             .map_err(|_| Error::Process("stderr reader failed".into()))?;
         let _ = tokio::fs::remove_dir_all(&home).await;
+        let events = super::parse_jsonl(&output, MAX_OUTPUT_BYTES);
+        let state = if state == WorkerState::Succeeded && events.turn_failed {
+            WorkerState::Failed
+        } else {
+            state
+        };
         let detail = if stderr.is_empty() {
             None
         } else {
@@ -141,5 +150,55 @@ async fn terminate_group(pid: i32) {
     time::sleep(Duration::from_secs(2)).await;
     unsafe {
         libc::kill(-pid, libc::SIGKILL);
+    }
+}
+
+// Common execution policy belongs to the launcher, not to each caller's task.
+fn worker_instructions(mode: WorkerMode) -> String {
+    let permissions = match mode {
+        WorkerMode::ReadOnly => {
+            "This is a read-only task. Inspect and report; do not modify files."
+        }
+        WorkerMode::Worktree => {
+            "Implement requested changes directly in the provided worktree. Preserve unrelated files. Do not merge or change the parent branch."
+        }
+    };
+    let policy = format!(
+        "You are a focused implementation worker. {permissions} \
+         Follow the user's requested outcome and repository instructions. \
+         Inspect only what is needed to understand the task, then make concrete progress on the main deliverable. \
+         For implementation tasks, produce a minimal working version before optional polish. \
+         Research, asset downloads, font discovery, and additional tools are appropriate only when required by the task; otherwise use existing or local resources. \
+         Do not spend the task on planning alone. Run checks relevant to the changes. \
+         If blocked, report the specific blocker promptly. \
+         Finish with completed work, changed file paths, checks performed, and any incomplete requirements. Never claim unperformed work."
+    );
+    format!(
+        "developer_instructions={}",
+        serde_json::to_string(&policy).expect("string serialization")
+    )
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+
+    #[test]
+    fn policy_is_valid_toml_string_and_respects_mode() {
+        for mode in [WorkerMode::ReadOnly, WorkerMode::Worktree] {
+            let setting = worker_instructions(mode);
+            let policy: String =
+                serde_json::from_str(setting.strip_prefix("developer_instructions=").unwrap())
+                    .unwrap();
+            assert!(policy.contains("repository instructions"));
+            assert_eq!(
+                policy.contains("do not modify files"),
+                mode == WorkerMode::ReadOnly
+            );
+            assert_eq!(
+                policy.contains("provided worktree"),
+                mode == WorkerMode::Worktree
+            );
+        }
     }
 }

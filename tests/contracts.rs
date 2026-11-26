@@ -18,3 +18,17 @@ fn terminal_states_are_not_running() {
 fn task_bound_is_documented_in_code() {
     assert_eq!(MAX_TASK_BYTES, 32 * 1024);
 }
+
+#[test]
+fn failed_turn_is_distinct_from_metadata_warning() {
+    let warning = parse_jsonl(
+        br#"{"type":"item.completed","item":{"type":"error","message":"metadata warning"}}"#,
+        1024,
+    );
+    assert!(!warning.turn_failed);
+    let failed = parse_jsonl(
+        br#"{"type":"turn.failed","error":{"message":"provider failure"}}"#,
+        1024,
+    );
+    assert!(failed.turn_failed);
+}

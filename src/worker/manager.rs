@@ -15,6 +15,7 @@ struct Record {
     state: WorkerState,
     result: Option<WorkerResult>,
     cancel: CancellationToken,
+    completion: tokio::sync::watch::Sender<Option<WorkerResult>>,
 }
 struct Inner {
     records: HashMap<WorkerId, Record>,
@@ -28,6 +29,9 @@ pub struct WorkerManager {
     inner: Arc<Mutex<Inner>>,
 }
 impl WorkerManager {
+    pub fn workspace_root(&self) -> &std::path::Path {
+        &self.config.workspace_root
+    }
     pub fn new(config: Config) -> Self {
         Self {
             config,
@@ -53,7 +57,7 @@ impl WorkerManager {
         }
         let root = self.config.workspace_root.canonicalize()?;
         let workspace = request.workspace.canonicalize()?;
-        if !workspace.starts_with(root) {
+        if workspace != root {
             return Err(Error::Workspace(workspace));
         }
         let id = WorkerId::new();
@@ -68,6 +72,7 @@ impl WorkerManager {
                 state: WorkerState::Queued,
                 result: None,
                 cancel: CancellationToken::new(),
+                completion: tokio::sync::watch::channel(None).0,
             },
         );
         i.queue.push_back(id);
@@ -139,6 +144,7 @@ impl WorkerManager {
                     detail: Some(e.to_string()),
                 });
                 r.state = finished.state;
+                r.completion.send_replace(Some(finished.clone()));
                 r.result = Some(finished);
                 true
             } else {
@@ -179,11 +185,43 @@ impl WorkerManager {
     }
     pub async fn result(&self, id: WorkerId) -> Result<WorkerResult> {
         let i = self.inner.lock().await;
-        i.records
-            .get(&id)
-            .and_then(|r| r.result.clone())
-            .ok_or(Error::NotFound)
+        let record = i.records.get(&id).ok_or(Error::NotFound)?;
+        record.result.clone().ok_or(Error::ResultNotReady)
     }
+    /// A wait timeout does not cancel the worker. Each waiter retains its own subscription.
+    pub async fn wait(
+        &self,
+        id: WorkerId,
+        timeout: std::time::Duration,
+    ) -> Result<Option<WorkerResult>> {
+        if timeout.is_zero() || timeout > std::time::Duration::from_secs(1800) {
+            return Err(Error::InvalidRequest(
+                "wait timeout must be 1..=1800 seconds".into(),
+            ));
+        }
+        let mut completion = {
+            let inner = self.inner.lock().await;
+            inner
+                .records
+                .get(&id)
+                .ok_or(Error::NotFound)?
+                .completion
+                .subscribe()
+        };
+        let wait = async {
+            loop {
+                if let Some(result) = completion.borrow_and_update().clone() {
+                    return Ok(Some(result));
+                }
+                completion.changed().await.map_err(|_| Error::NotFound)?;
+            }
+        };
+        match tokio::time::timeout(timeout, wait).await {
+            Ok(result) => result,
+            Err(_) => Ok(None),
+        }
+    }
+
     pub async fn cancel(&self, id: WorkerId) -> Result<()> {
         let mut i = self.inner.lock().await;
         let queued = {
@@ -197,6 +235,7 @@ impl WorkerManager {
                     output_truncated: false,
                     detail: None,
                 });
+                r.completion.send_replace(r.result.clone());
                 true
             } else {
                 if r.state == WorkerState::Running {

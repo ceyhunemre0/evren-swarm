@@ -16,8 +16,6 @@ use std::{
     about = "Isolated EVREN Codex worker MCP server"
 )]
 pub struct Cli {
-    #[arg(long, env = "EVREN_SWARM_WORKSPACE_ROOT")]
-    pub workspace_root: PathBuf,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -31,7 +29,7 @@ pub enum Command {
     Serve,
 }
 pub async fn run(cli: Cli) -> Result<()> {
-    let config = Config::from_env(cli.workspace_root)?;
+    let config = Config::from_env()?;
     match cli.command {
         Command::Init { apply } => init(apply).await,
         Command::Doctor => doctor(&config).await,
@@ -46,7 +44,7 @@ async fn init(apply: bool) -> Result<()> {
     let path = home.join("config.toml");
     let bin = std::env::current_exe().map_err(Error::Io)?;
     let block = format!(
-        "\n# evren-swarm MCP server\n[mcp_servers.evren-swarm]\ncommand = \"{}\"\nargs = [\"--workspace-root\", \"/ABSOLUTE/WORKSPACE/ROOT\", \"serve\"]\n",
+        "\n# evren-swarm MCP server\n[mcp_servers.evren-swarm]\ncommand = \"{}\"\nargs = [\"serve\"]\nenv_vars = [\"EVREN_API_KEY\"]\n",
         bin.display()
     );
     if !apply {
@@ -72,7 +70,7 @@ async fn init(apply: bool) -> Result<()> {
     let temp = path.with_extension("toml.tmp");
     tokio::fs::write(&temp, format!("{old}{block}")).await?;
     tokio::fs::rename(temp, path).await?;
-    println!("configured evren-swarm MCP; replace /ABSOLUTE/WORKSPACE/ROOT before use");
+    println!("configured evren-swarm MCP");
     Ok(())
 }
 async fn doctor(config: &Config) -> Result<()> {
